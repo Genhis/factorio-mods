@@ -7,10 +7,6 @@ local function has_elements(dict)
   return false
 end
 
-local function range_modifier(quality)
-  return math.min(1 + quality.level * 0.1, 3)
-end
-
 local logic = {}
 
 -- immutable data
@@ -21,26 +17,29 @@ cache.ammo_inventory_mapping = {
   ["spider-vehicle"] = defines.inventory.spider_ammo,
 }
 
-cache.ammo_range_mapping_none = {id = -1, max = math.huge, multiplier = 1}
-cache.ammo_range_mapping_default = {id = 0, max = math.huge, multiplier = 1}
+cache.ammo_range_mapping_none = {id = -1, max = math.huge, min = 0, multiplier = 1}
+cache.ammo_range_mapping_default = {id = 0, max = math.huge, min = 0, multiplier = 1}
 cache.ammo_range_mapping = (function()
   local ammo_range_mapping = {}
   local next_id = 1
   for name, prototype in pairs(prototypes.get_item_filtered{{filter = "type", type = "ammo"}}) do
     local ammo_type = prototype.get_ammo_type()
     local smallest_max_range = math.huge
+    local largest_min_range = 0
     for _, action in pairs(ammo_type.action or {}) do
       for _, action_delivery in pairs(action.action_delivery or {}) do
         if action_delivery.type == "projectile" then
           smallest_max_range = math.min(smallest_max_range, action_delivery.max_range)
+          largest_min_range = math.max(largest_min_range, action_delivery.min_range)
         end
       end
     end
     
-    if ammo_type.range_modifier ~= 1 or smallest_max_range ~= math.huge then
+    if ammo_type.range_modifier ~= 1 or smallest_max_range ~= math.huge or largest_min_range > 0 then
       ammo_range_mapping[name] = {
         id = next_id,
         max = smallest_max_range,
+        min = largest_min_range,
         multiplier = ammo_type.target_type == "direction" and smallest_max_range ~= math.huge and 2^52 or ammo_type.range_modifier, -- don't return math.huge because it can produce NaN when multiplied by zero
       }
       next_id = next_id + 1
@@ -50,17 +49,19 @@ cache.ammo_range_mapping = (function()
 end)()
 
 cache.gun_empty = {
-  prototype = {attack_parameters = {range = 0}},
+  prototype = {attack_parameters = {min_range = 0, range = 0}},
   quality = prototypes.quality.normal,
 }
 
 -- utility functions
 function logic.create_overlay(player_index, target)
-  return rendering.draw_circle{
+  return rendering.draw_arc{
+    angle = 2 * math.pi,
     color = {},
     draw_on_ground = true,
-    filled = true,
-    radius = 1,
+    max_radius = 1,
+    min_radius = 0,
+    start_angle = 0,
     surface = target.surface,
     players = {player_index},
     target = target,
@@ -142,7 +143,8 @@ function logic.update_player(data)
 
   local attack_parameters = gun.prototype.attack_parameters
   data.gun_projectile_offset = attack_parameters.projectile_creation_distance or 0
-  data.gun_quality_multiplier = range_modifier(gun.quality)
+  data.gun_min_range = attack_parameters.min_range
+  data.gun_quality_multiplier = gun.quality.range_multiplier
   data.gun_range = attack_parameters.range
   data.last_range_id = nil
   data.selected_ammo_slot = target.get_inventory(cache.ammo_inventory_mapping[target.type])[target.selected_gun_index]
@@ -158,7 +160,9 @@ function logic.update_radius(data)
   if data.last_range_id ~= ammo_range.id then
     data.last_range_id = ammo_range.id
     data.overlay.color = logic.get_color(data)
-    data.overlay.radius = math.min(data.gun_range * ammo_range.multiplier, ammo_range.max) * data.gun_quality_multiplier + data.gun_projectile_offset
+    local max_radius = math.min(data.gun_range * ammo_range.multiplier, ammo_range.max) * data.gun_quality_multiplier + data.gun_projectile_offset
+    data.overlay.max_radius = max_radius
+    data.overlay.min_radius = math.min(math.max(data.gun_min_range, ammo_range.min > 0 and ammo_range.min + data.gun_projectile_offset or 0), max_radius)
   end
 end
 
@@ -188,6 +192,9 @@ script.on_configuration_changed(function()
   -- This will force-refresh the selected gun. The event is only relevant in singleplayer because multiplayer raises player joined/left events.
   for _, data in pairs(storage.ticking_players) do
     data.selected_gun_index = -1
+    if data.overlay and data.overlay.valid and data.overlay.type ~= "arc" then
+      data.overlay.destroy()
+    end
   end
 end)
 
