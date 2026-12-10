@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.2.0
+Date: 2026-12-10
+  Features:
+    - Added support for showing gun and projectile minimum range. (https://github.com/Genhis/factorio-mods/issues/13)
+---------------------------------------------------------------------------------------------------
 Version: 0.1.3
 Date: 2026-10-23
   Changes:
