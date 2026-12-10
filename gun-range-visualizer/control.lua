@@ -7,10 +7,6 @@ local function has_elements(dict)
   return false
 end
 
-local function range_modifier(quality)
-  return math.min(1 + quality.level * 0.1, 3)
-end
-
 local logic = {}
 
 -- immutable data
@@ -148,7 +144,7 @@ function logic.update_player(data)
   local attack_parameters = gun.prototype.attack_parameters
   data.gun_projectile_offset = attack_parameters.projectile_creation_distance or 0
   data.gun_min_range = attack_parameters.min_range
-  data.gun_quality_multiplier = range_modifier(gun.quality)
+  data.gun_quality_multiplier = gun.quality.range_multiplier
   data.gun_range = attack_parameters.range
   data.last_range_id = nil
   data.selected_ammo_slot = target.get_inventory(cache.ammo_inventory_mapping[target.type])[target.selected_gun_index]
